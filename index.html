@@ -97,7 +97,7 @@
     <button id="btBtn" class="bt">ᛒ Pedale</button>
     <button id="addBtn">+ Aggiungi testi</button>
     <button id="startBtn" class="primary">▶ Inizia</button>
-    <input id="file" type="file" accept="image/*" multiple style="display:none">
+    <input id="file" type="file" multiple style="display:none">
   </header>
 
   <div class="opts">
@@ -115,7 +115,7 @@
   </div>
 
   <div id="status"></div>
-  <div id="empty">Nessun testo ancora.<br><br>Tocca <b>+ Aggiungi testi</b> e scegli le foto dei testi.<br>Se i nomi iniziano con un numero (01, 02…) entrano già in ordine.</div>
+  <div id="empty">Nessun testo ancora.<br><br>Tocca <b>+ Aggiungi testi</b>, vai nella cartella delle foto (es. <i>Memoria interna › Pictures › Scaletta</i>)<br>e selezionale tutte. Se i nomi sono 01, 02… entrano già in ordine.</div>
   <ul id="list"></ul>
 
   <div class="foot">
@@ -236,8 +236,13 @@
   /* ---------- Import ---------- */
   $('addBtn').onclick = function () { $('file').click(); };
   $('file').onchange = function () {
-    var files = Array.prototype.slice.call(this.files || []);
+    var picked = Array.prototype.slice.call(this.files || []);
     this.value = '';
+    // si apre il selettore File (nomi veri, es. 01.jpg) invece della Galleria (nomi numerici): teniamo solo le immagini
+    var files = picked.filter(function (f) {
+      return (f.type && f.type.indexOf('image/') === 0) || /\.(jpe?g|png|webp|gif|bmp)$/i.test(f.name || '');
+    });
+    if (picked.length && !files.length) { status('Nessuna immagine tra i file scelti.'); return; }
     files.sort(function (a, b) { return a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' }); });
     var i = 0;
     (function nextFile() {

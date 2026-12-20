@@ -59,7 +59,6 @@
 
   .bt { background: #3b1d73; border-color: #6a3fc4; }
   .bt:active { background: #6a3fc4; }
-  #installBtn { display: none; }
   #btHelp { position: fixed; inset: 0; top:0; left:0; right:0; bottom:0; background: rgba(0,0,0,.75); display: none;
     align-items: center; justify-content: center; z-index: 20; padding: 20px; }
   #btHelp.show { display: flex; }
@@ -95,7 +94,6 @@
 <div id="setup">
   <header>
     <h1>Gob<span>bo</span></h1>
-    <button id="installBtn">⬇ Installa app</button>
     <button id="btBtn" class="bt">ᛒ Pedale</button>
     <button id="addBtn">+ Aggiungi testi</button>
     <button id="startBtn" class="primary">▶ Inizia</button>
@@ -549,23 +547,9 @@
   $('btRetry').onclick = openBtSettings;
   $('btClose').onclick = function () { $('btHelp').classList.remove('show'); };
 
-  /* ---------- Installazione e offline ---------- */
-  var installEvt = null;
-  window.addEventListener('beforeinstallprompt', function (e) {
-    e.preventDefault(); installEvt = e; $('installBtn').style.display = 'inline-block';
-  });
-  $('installBtn').onclick = function () {
-    if (!installEvt) return;
-    installEvt.prompt();
-    installEvt = null; $('installBtn').style.display = 'none';
-  };
-  window.addEventListener('appinstalled', function () { $('installBtn').style.display = 'none'; status('App installata: la trovi tra le icone.'); });
-  if ('serviceWorker' in navigator && location.protocol !== 'file:') {
-    navigator.serviceWorker.register('sw.js')['catch'](function () {});
-  }
-
   openDB();
 })();
 </script>
+<script src="pwa.js"></script>
 </body>
 </html>

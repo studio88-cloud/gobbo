@@ -34,16 +34,26 @@
   #keytest b { color: #c9a6ff; }
   #status { color: #9b5cff; min-height: 22px; margin: 4px 2px 8px; font-size: 15px; }
   #empty { text-align: center; color: #888; padding: 50px 20px; border: 2px dashed #333; border-radius: 14px; }
-  #list { list-style: none; margin: 0; padding: 0; }
-  #list li { display: flex; align-items: center; gap: 10px; background: #120c1c; border: 1px solid #1f1630;
-    border-radius: 12px; padding: 8px; margin-bottom: 8px; }
-  #list li.dragging { background: #24123f; border-color: #9b5cff; box-shadow: 0 6px 18px rgba(0,0,0,.6); }
-  .handle { font-size: 26px; color: #777; padding: 6px 10px; touch-action: none; cursor: grab; user-select: none; }
-  .num { width: 30px; text-align: right; color: #9b5cff; font-weight: 700; }
-  .thumb { width: 64px; height: 64px; object-fit: cover; border-radius: 6px; background: #000; }
-  .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 17px; padding: 8px 0; }
+  #list { list-style: none; margin: 0; padding: 0; display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 12px; }
+  #list li { position: relative; background: #120c1c; border: 1px solid #1f1630; border-radius: 12px;
+    padding: 8px; display: flex; flex-direction: column; gap: 6px;
+    -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; touch-action: pan-y; cursor: grab; }
+  @supports not (aspect-ratio: 3 / 4) { .prev { height: 0; padding-top: 133%; } .prev img { position: absolute; top: 0; left: 0; right: 0; bottom: 0; margin: auto; } }
+  #list li.placeholder { opacity: .25; border: 2px dashed #9b5cff; }
+  .ghost { position: fixed; z-index: 50; pointer-events: none; margin: 0; list-style: none;
+    background: #24123f; border: 2px solid #9b5cff; border-radius: 12px; padding: 8px;
+    display: flex; flex-direction: column; gap: 6px; box-shadow: 0 12px 30px rgba(0,0,0,.8);
+    transform: scale(1.06); opacity: .95; }
+  .prev { width: 100%; aspect-ratio: 3 / 4; padding-top: 0; background: #000; border-radius: 8px;
+    overflow: hidden; display: flex; align-items: center; justify-content: center; position: relative; }
+  .prev img { max-width: 100%; max-height: 100%; display: block; pointer-events: none; }
+  .num { position: absolute; top: 14px; left: 14px; z-index: 2; background: #9b5cff; color: #fff;
+    font-weight: 700; border-radius: 999px; min-width: 30px; height: 30px; line-height: 30px;
+    text-align: center; padding: 0 8px; font-size: 15px; }
+  .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 15px; padding: 4px 2px; }
   .btns { display: flex; gap: 6px; }
-  .btns button { padding: 8px 12px; min-height: 44px; min-width: 44px; }
+  .btns button { flex: 1; padding: 6px; min-height: 40px; }
   .foot { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 16px; }
   .help { color: #888; font-size: 14px; line-height: 1.5; margin-top: 18px; }
 
@@ -116,7 +126,7 @@
     <b>Durante il live</b>: pedale avanti = Pagina giù, Freccia destra/giù, Spazio o Invio. Pedale indietro = Pagina su, Freccia sinistra/su.
     Puoi anche toccare il bordo destro (avanti) o sinistro (indietro) dello schermo. Tocca al centro per uscire.<br>
     Con <i>Adatta larghezza</i> il pedale fa scorrere il testo lungo e, arrivato in fondo, passa al brano dopo.<br>
-    Ordina trascinando ☰ oppure con ▲▼. Tocca il nome per rinominarlo, la miniatura per partire da quel brano, ↻ per ruotare la foto.
+    Per riordinare <b>tieni premuta un'anteprima</b> e trascinala dove vuoi. Tocca l'anteprima o ▶ per partire da quel brano, il nome per rinominarlo, ↻ per ruotare la foto.
   </div>
 </div>
 
@@ -201,6 +211,7 @@
         order.forEach(function (id) { if (map[id]) { songs.push(map[id]); delete map[id]; } });
         all.forEach(function (id) { if (map[id]) songs.push(map[id]); });
         render();
+        upgradeThumbs();
       };
     };
   }
@@ -224,7 +235,7 @@
       prepare(f, 0, function (blob, thumb) {
         if (!blob) { nextFile(); return; }
         var song = { id: Date.now() + '-' + Math.random().toString(36).slice(2, 8),
-          name: f.name.replace(/\.[^.]+$/, '').replace(/[_]+/g, ' '), blob: blob, thumb: thumb };
+          name: f.name.replace(/\.[^.]+$/, '').replace(/[_]+/g, ' '), blob: blob, thumb: thumb, thumbV: THUMB_V };
         songs.push(song); saveSong(song);
         nextFile();
       });
@@ -247,15 +258,32 @@
       cx.translate(cv.width / 2, cv.height / 2);
       cx.rotate(rot * Math.PI / 180);
       cx.drawImage(im, -tw / 2, -th / 2, tw, th);
-      var t = document.createElement('canvas'), ts = 128 / Math.max(cv.width, cv.height);
-      t.width = Math.round(cv.width * ts); t.height = Math.round(cv.height * ts);
-      t.getContext('2d').drawImage(cv, 0, 0, t.width, t.height);
-      var thumb = t.toDataURL('image/jpeg', 0.7);
+      var thumb = thumbOf(cv);
       URL.revokeObjectURL(url);
       cv.toBlob(function (b) { cb(b || file, thumb); }, 'image/jpeg', 0.9);
     };
     im.onerror = function () { URL.revokeObjectURL(url); status('Impossibile leggere ' + (file.name || 'un file')); cb(null); };
     im.src = url;
+  }
+
+  var THUMB_V = 2;
+  function thumbOf(src) {
+    var w = src.naturalWidth || src.width, h = src.naturalHeight || src.height;
+    var t = document.createElement('canvas'), ts = Math.min(1, 420 / Math.max(w, h));
+    t.width = Math.round(w * ts); t.height = Math.round(h * ts);
+    t.getContext('2d').drawImage(src, 0, 0, t.width, t.height);
+    return t.toDataURL('image/jpeg', 0.75);
+  }
+  // rigenera le anteprime piccole dei brani importati con la versione precedente
+  function upgradeThumbs() {
+    var todo = songs.filter(function (x) { return x.thumbV !== THUMB_V; });
+    (function step() {
+      var s = todo.shift(); if (!s) { render(); return; }
+      var u = URL.createObjectURL(s.blob), im = new Image();
+      im.onload = function () { s.thumb = thumbOf(im); s.thumbV = THUMB_V; saveSong(s); URL.revokeObjectURL(u); step(); };
+      im.onerror = function () { URL.revokeObjectURL(u); step(); };
+      im.src = u;
+    })();
   }
 
   /* ---------- List ---------- */
@@ -269,75 +297,111 @@
       var li = document.createElement('li');
       li.setAttribute('data-i', i);
       li.innerHTML =
-        '<span class="handle">☰</span><span class="num">' + (i + 1) + '</span>' +
-        '<img class="thumb" alt="">' +
+        '<span class="num">' + (i + 1) + '</span>' +
+        '<div class="prev"><img alt=""></div>' +
         '<span class="name"></span>' +
-        '<span class="btns"><button data-a="up">▲</button><button data-a="down">▼</button>' +
-        '<button data-a="rot">↻</button><button data-a="del" class="danger">✕</button></span>';
-      li.querySelector('.thumb').src = s.thumb || '';
+        '<span class="btns"><button data-a="play">▶</button><button data-a="rot">↻</button>' +
+        '<button data-a="del" class="danger">✕</button></span>';
+      li.querySelector('.prev img').src = s.thumb || '';
       li.querySelector('.name').textContent = s.name;
       ul.appendChild(li);
     });
   }
 
   $('list').addEventListener('click', function (e) {
+    if (Date.now() - dragEndedAt < 400) return;
     var li = closest(e.target, 'LI'); if (!li) return;
     var i = +li.getAttribute('data-i'), s = songs[i];
     var a = e.target.getAttribute('data-a');
-    if (a === 'up' && i > 0) { move(i, i - 1); }
-    else if (a === 'down' && i < songs.length - 1) { move(i, i + 1); }
+    if (a === 'play') { start(i); }
     else if (a === 'del') { if (confirm('Togliere "' + s.name + '" dalla scaletta?')) { store('songs', 'readwrite')['delete'](s.id); songs.splice(i, 1); saveOrder(); render(); } }
     else if (a === 'rot') {
       status('Ruoto…');
-      prepare(s.blob, 90, function (b, t) { if (b) { s.blob = b; s.thumb = t; saveSong(s); forget(s.id); } status(''); render(); });
+      prepare(s.blob, 90, function (b, t) { if (b) { s.blob = b; s.thumb = t; s.thumbV = THUMB_V; saveSong(s); forget(s.id); } status(''); render(); });
     }
     else if (e.target.classList.contains('name')) {
       var n = prompt('Nome del brano', s.name);
       if (n && n.trim()) { s.name = n.trim(); saveSong(s); render(); }
     }
-    else if (e.target.classList.contains('thumb')) { start(i); }
+    else if (closest(e.target, 'DIV') && closest(e.target, 'DIV').className === 'prev') { start(i); }
   });
 
   function closest(el, tag) { while (el && el.tagName !== tag) el = el.parentNode; return el; }
   function move(from, to) { var x = songs.splice(from, 1)[0]; songs.splice(to, 0, x); saveOrder(); render(); }
 
-  // Trascinamento con la maniglia (touch + mouse)
-  var drag = null;
-  function dragStart(e) {
-    if (!e.target.classList || !e.target.classList.contains('handle')) return;
-    var li = closest(e.target, 'LI');
-    drag = { li: li, from: +li.getAttribute('data-i') };
-    li.classList.add('dragging');
-    e.preventDefault();
+  // Trascinamento libero: tieni premuta un'anteprima e spostala
+  var drag = null, press = null, dragEndedAt = 0;
+  function isButton(el) { return el && (el.tagName === 'BUTTON'); }
+  function point(e) { var t = e.touches ? e.touches[0] : e; return { x: t.clientX, y: t.clientY }; }
+
+  function beginDrag(li, p) {
+    var r = li.getBoundingClientRect();
+    var g = li.cloneNode(true);
+    g.className = 'ghost';
+    g.style.width = r.width + 'px'; g.style.height = r.height + 'px';
+    g.style.left = r.left + 'px'; g.style.top = r.top + 'px';
+    document.body.appendChild(g);
+    li.classList.add('placeholder');
+    drag = { li: li, from: +li.getAttribute('data-i'), ghost: g, ox: p.x - r.left, oy: p.y - r.top };
+    if (navigator.vibrate) { try { navigator.vibrate(25); } catch (e) {} }
   }
-  function dragMove(e) {
-    if (!drag) return;
-    var y = e.touches ? e.touches[0].clientY : e.clientY;
-    var items = Array.prototype.slice.call($('list').children);
-    for (var j = 0; j < items.length; j++) {
-      var it = items[j]; if (it === drag.li) continue;
-      var r = it.getBoundingClientRect(), mid = r.top + r.height / 2;
-      var idx = items.indexOf(drag.li);
-      if (j < idx && y < mid) { it.parentNode.insertBefore(drag.li, it); break; }
-      if (j > idx && y > mid) { it.parentNode.insertBefore(drag.li, it.nextSibling); break; }
+  function dragTo(p) {
+    drag.ghost.style.left = (p.x - drag.ox) + 'px';
+    drag.ghost.style.top = (p.y - drag.oy) + 'px';
+    var el = document.elementFromPoint(p.x, p.y), over = closest(el, 'LI');
+    if (over && over !== drag.li && over.parentNode === $('list')) {
+      var items = Array.prototype.slice.call($('list').children);
+      if (items.indexOf(over) < items.indexOf(drag.li)) $('list').insertBefore(drag.li, over);
+      else $('list').insertBefore(drag.li, over.nextSibling);
+      var nums = $('list').querySelectorAll('.num');
+      for (var n = 0; n < nums.length; n++) nums[n].textContent = n + 1;
+      drag.ghost.querySelector('.num').textContent = Array.prototype.indexOf.call($('list').children, drag.li) + 1;
     }
-    if (y < 60) window.scrollBy(0, -12);
-    if (y > window.innerHeight - 60) window.scrollBy(0, 12);
-    e.preventDefault();
+    if (p.y < 70) window.scrollBy(0, -14);
+    else if (p.y > window.innerHeight - 70) window.scrollBy(0, 14);
   }
-  function dragEnd() {
+  function finishDrag() {
+    if (press && press.timer) clearTimeout(press.timer);
+    press = null;
     if (!drag) return;
-    var to = Array.prototype.indexOf.call($('list').children, drag.li);
-    var from = drag.from; drag = null;
+    var to = Array.prototype.indexOf.call($('list').children, drag.li), from = drag.from;
+    document.body.removeChild(drag.ghost);
+    drag = null; dragEndedAt = Date.now();
     if (to !== from) move(from, to); else render();
   }
+
   var ul = $('list');
-  ul.addEventListener('touchstart', dragStart, { passive: false });
-  document.addEventListener('touchmove', dragMove, { passive: false });
-  document.addEventListener('touchend', dragEnd);
-  ul.addEventListener('mousedown', dragStart);
-  document.addEventListener('mousemove', dragMove);
-  document.addEventListener('mouseup', dragEnd);
+  ul.addEventListener('contextmenu', function (e) { e.preventDefault(); });
+  // touch: pressione lunga per prendere, poi trascina (uno scorrimento rapido fa scorrere la pagina)
+  ul.addEventListener('touchstart', function (e) {
+    var li = closest(e.target, 'LI');
+    if (!li || isButton(e.target) || e.touches.length > 1) return;
+    var p = point(e);
+    press = { li: li, x: p.x, y: p.y, last: p };
+    press.timer = setTimeout(function () { if (press) beginDrag(press.li, press.last); }, 300);
+  }, { passive: true });
+  document.addEventListener('touchmove', function (e) {
+    if (drag) { e.preventDefault(); dragTo(point(e)); return; }
+    if (press) {
+      var p = point(e); press.last = p;
+      if (Math.abs(p.x - press.x) > 10 || Math.abs(p.y - press.y) > 10) { clearTimeout(press.timer); press = null; }
+    }
+  }, { passive: false });
+  document.addEventListener('touchend', finishDrag);
+  document.addEventListener('touchcancel', finishDrag);
+  // mouse: trascina subito
+  ul.addEventListener('mousedown', function (e) {
+    var li = closest(e.target, 'LI');
+    if (!li || isButton(e.target) || e.button !== 0) return;
+    press = { li: li, x: e.clientX, y: e.clientY, mouse: true };
+    e.preventDefault();
+  });
+  document.addEventListener('mousemove', function (e) {
+    var p = point(e);
+    if (drag) { dragTo(p); return; }
+    if (press && press.mouse && (Math.abs(p.x - press.x) > 6 || Math.abs(p.y - press.y) > 6)) beginDrag(press.li, p);
+  });
+  document.addEventListener('mouseup', finishDrag);
 
   $('clearBtn').onclick = function () {
     if (!songs.length || !confirm('Svuotare tutta la scaletta? Le foto originali sul tablet restano dove sono.')) return;

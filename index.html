@@ -1,0 +1,507 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<meta name="theme-color" content="#000000">
+<meta name="mobile-web-app-capable" content="yes">
+<title>Gobbo</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<style>
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin: 0; height: 100%; background: #000; color: #eee;
+    font-family: -apple-system, Roboto, "Segoe UI", Arial, sans-serif; }
+  button { font: inherit; color: #fff; background: #1f1630; border: 1px solid #33224f;
+    border-radius: 10px; padding: 12px 16px; min-height: 48px; cursor: pointer; }
+  button:active { background: #33224f; }
+  .primary { background: #9b5cff; border-color: #9b5cff; color: #fff; font-weight: 700; }
+  .primary:active { background: #b388ff; }
+  .danger { color: #ff8a80; }
+
+  /* ---------- Setup ---------- */
+  #setup { max-width: 900px; margin: 0 auto; padding: 16px 16px 80px; }
+  header { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 12px; }
+  header h1 { font-size: 26px; margin: 0 auto 0 0; letter-spacing: .5px; }
+  header h1 span { color: #9b5cff; }
+  .opts { display: flex; flex-wrap: wrap; gap: 8px 18px; align-items: center;
+    background: #120c1c; border: 1px solid #1f1630; border-radius: 12px; padding: 10px 14px; margin-bottom: 12px; }
+  .opts label { display: flex; align-items: center; gap: 8px; min-height: 40px; }
+  .opts select { font: inherit; background: #1f1630; color: #fff; border: 1px solid #33224f; border-radius: 8px; padding: 6px 8px; }
+  .opts input[type=checkbox] { width: 22px; height: 22px; }
+  #keytest { color: #9a9a9a; font-size: 14px; margin-left: auto; }
+  #keytest b { color: #c9a6ff; }
+  #status { color: #9b5cff; min-height: 22px; margin: 4px 2px 8px; font-size: 15px; }
+  #empty { text-align: center; color: #888; padding: 50px 20px; border: 2px dashed #333; border-radius: 14px; }
+  #list { list-style: none; margin: 0; padding: 0; }
+  #list li { display: flex; align-items: center; gap: 10px; background: #120c1c; border: 1px solid #1f1630;
+    border-radius: 12px; padding: 8px; margin-bottom: 8px; }
+  #list li.dragging { background: #24123f; border-color: #9b5cff; box-shadow: 0 6px 18px rgba(0,0,0,.6); }
+  .handle { font-size: 26px; color: #777; padding: 6px 10px; touch-action: none; cursor: grab; user-select: none; }
+  .num { width: 30px; text-align: right; color: #9b5cff; font-weight: 700; }
+  .thumb { width: 64px; height: 64px; object-fit: cover; border-radius: 6px; background: #000; }
+  .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 17px; padding: 8px 0; }
+  .btns { display: flex; gap: 6px; }
+  .btns button { padding: 8px 12px; min-height: 44px; min-width: 44px; }
+  .foot { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 16px; }
+  .help { color: #888; font-size: 14px; line-height: 1.5; margin-top: 18px; }
+
+  .bt { background: #3b1d73; border-color: #6a3fc4; }
+  .bt:active { background: #6a3fc4; }
+  #installBtn { display: none; }
+  #btHelp { position: fixed; inset: 0; top:0; left:0; right:0; bottom:0; background: rgba(0,0,0,.75); display: none;
+    align-items: center; justify-content: center; z-index: 20; padding: 20px; }
+  #btHelp.show { display: flex; }
+  #btHelp .box { background: #120c1c; border: 1px solid #333; border-radius: 14px; padding: 20px 22px; max-width: 520px; line-height: 1.55; }
+  #btHelp h2 { margin: 0 0 10px; font-size: 21px; }
+  #btHelp ol { padding-left: 22px; margin: 8px 0 16px; }
+
+  /* ---------- Stage ---------- */
+  #stage { position: fixed; inset: 0; top: 0; left: 0; right: 0; bottom: 0; background: #000; display: none; z-index: 10; }
+  #stage.on { display: block; }
+  #scroller { position: absolute; top: 0; left: 0; right: 0; bottom: 0; overflow: hidden; }
+  #img { display: block; }
+  #stage.fit #scroller { display: flex; align-items: center; justify-content: center; }
+  #stage.fit #img { max-width: 100%; max-height: 100%; }
+  #stage.width #scroller { overflow-y: auto; -webkit-overflow-scrolling: touch; }
+  #stage.width #img { width: 100%; height: auto; }
+  #stage.invert #img { -webkit-filter: invert(1); filter: invert(1); }
+  #hud { position: absolute; left: 50%; top: 14px; transform: translateX(-50%);
+    background: rgba(0,0,0,.8); color: #fff; border: 1px solid #444; border-radius: 12px;
+    padding: 10px 18px; font-size: 20px; text-align: center; pointer-events: none;
+    opacity: 0; transition: opacity .3s; max-width: 90%; }
+  #hud.show { opacity: 1; }
+  #hud small { display: block; color: #9b5cff; font-size: 15px; margin-top: 4px; }
+  #counter { position: absolute; right: 10px; bottom: 8px; color: rgba(255,255,255,.35);
+    font-size: 14px; pointer-events: none; }
+  #bar { position: absolute; left: 0; right: 0; bottom: 0; display: none; gap: 10px; justify-content: center;
+    padding: 14px; background: rgba(20,20,20,.92); border-top: 1px solid #333; }
+  #bar.show { display: flex; }
+</style>
+</head>
+<body>
+
+<div id="setup">
+  <header>
+    <h1>Gob<span>bo</span></h1>
+    <button id="installBtn">⬇ Installa app</button>
+    <button id="btBtn" class="bt">ᛒ Pedale</button>
+    <button id="addBtn">+ Aggiungi testi</button>
+    <button id="startBtn" class="primary">▶ Inizia</button>
+    <input id="file" type="file" accept="image/*" multiple style="display:none">
+  </header>
+
+  <div class="opts">
+    <label>Visualizza
+      <select id="optMode">
+        <option value="fit">Pagina intera</option>
+        <option value="width">Adatta larghezza (scorre)</option>
+      </select>
+    </label>
+    <label><input type="checkbox" id="optInvert"> Inverti colori</label>
+    <label><input type="checkbox" id="optHud" checked> Mostra titolo al cambio</label>
+    <span id="keytest">Premi il pedale per provarlo…</span>
+  </div>
+
+  <div id="status"></div>
+  <div id="empty">Nessun testo ancora.<br><br>Tocca <b>+ Aggiungi testi</b> e scegli le foto dei testi.<br>Se i nomi iniziano con un numero (01, 02…) entrano già in ordine.</div>
+  <ul id="list"></ul>
+
+  <div class="foot">
+    <button id="clearBtn" class="danger">Svuota scaletta</button>
+  </div>
+
+  <div class="help">
+    <b>Durante il live</b>: pedale avanti = Pagina giù, Freccia destra/giù, Spazio o Invio. Pedale indietro = Pagina su, Freccia sinistra/su.
+    Puoi anche toccare il bordo destro (avanti) o sinistro (indietro) dello schermo. Tocca al centro per uscire.<br>
+    Con <i>Adatta larghezza</i> il pedale fa scorrere il testo lungo e, arrivato in fondo, passa al brano dopo.<br>
+    Ordina trascinando ☰ oppure con ▲▼. Tocca il nome per rinominarlo, la miniatura per partire da quel brano, ↻ per ruotare la foto.
+  </div>
+</div>
+
+<div id="btHelp">
+  <div class="box">
+    <h2>Collegare il pedale Bluetooth</h2>
+    <p id="btMsg">Se le impostazioni Bluetooth non si sono aperte da sole:</p>
+    <ol>
+      <li>Trascina giù dall'alto dello schermo e <b>tieni premuta l'icona Bluetooth</b> (oppure Impostazioni → Bluetooth).</li>
+      <li>Accendi il pedale in modalità abbinamento (di solito tieni premuto il tasto di accensione finché la luce lampeggia).</li>
+      <li>Tocca il nome del pedale nell'elenco dei dispositivi.</li>
+      <li>Torna su Gobbo e premi il pedale: in alto deve comparire <i>Tasto ricevuto</i>.</li>
+    </ol>
+    <p style="color:#999;font-size:14px">Già abbinato una volta, il pedale si ricollega da solo quando lo accendi.</p>
+    <button id="btRetry" class="bt">Riprova ad aprire il Bluetooth</button>
+    <button id="btClose" class="primary">Fatto</button>
+  </div>
+</div>
+
+<div id="stage" class="fit">
+  <div id="scroller"><img id="img" alt=""></div>
+  <div id="hud"></div>
+  <div id="counter"></div>
+  <div id="bar">
+    <button id="prevBtn">◀ Indietro</button>
+    <button id="exitBtn" class="primary">✕ Esci</button>
+    <button id="nextBtn">Avanti ▶</button>
+  </div>
+</div>
+
+<script>
+(function () {
+  'use strict';
+  var $ = function (id) { return document.getElementById(id); };
+  var DB = null;
+  var songs = [];          // {id, name, blob, thumb}
+  var cur = 0;
+  var urls = {};           // id -> objectURL (solo vicini)
+  var settings = { mode: 'fit', invert: false, hud: true };
+  var wakeLock = null;
+  var lastKeyTime = 0;
+
+  /* ---------- Settings ---------- */
+  try {
+    var s = JSON.parse(localStorage.getItem('gobbo-settings') || '{}');
+    for (var k in s) settings[k] = s[k];
+  } catch (e) {}
+  function saveSettings() { try { localStorage.setItem('gobbo-settings', JSON.stringify(settings)); } catch (e) {} }
+  $('optMode').value = settings.mode;
+  $('optInvert').checked = settings.invert;
+  $('optHud').checked = settings.hud;
+  $('optMode').onchange = function () { settings.mode = this.value; saveSettings(); };
+  $('optInvert').onchange = function () { settings.invert = this.checked; saveSettings(); };
+  $('optHud').onchange = function () { settings.hud = this.checked; saveSettings(); };
+
+  /* ---------- Database ---------- */
+  function store(name, mode) { return DB.transaction(name, mode || 'readonly').objectStore(name); }
+
+  function openDB() {
+    if (!window.indexedDB) { status('Questo browser non può salvare i file. Usa Chrome aggiornato.'); return; }
+    var r = indexedDB.open('gobbo', 1);
+    r.onupgradeneeded = function () {
+      var d = r.result;
+      d.createObjectStore('songs', { keyPath: 'id' });
+      d.createObjectStore('meta');
+    };
+    r.onsuccess = function () { DB = r.result; loadAll(); };
+    r.onerror = function () { status('Archivio non disponibile: ' + r.error); };
+    if (navigator.storage && navigator.storage.persist) { navigator.storage.persist(); }
+  }
+
+  function loadAll() {
+    var map = {}, all = [];
+    var c = store('songs').openCursor();
+    c.onsuccess = function () {
+      var cur = c.result;
+      if (cur) { map[cur.value.id] = cur.value; all.push(cur.value.id); cur['continue'](); return; }
+      var g = store('meta').get('order');
+      g.onsuccess = function () {
+        var order = g.result || [];
+        songs = [];
+        order.forEach(function (id) { if (map[id]) { songs.push(map[id]); delete map[id]; } });
+        all.forEach(function (id) { if (map[id]) songs.push(map[id]); });
+        render();
+      };
+    };
+  }
+
+  function saveOrder() {
+    store('meta', 'readwrite').put(songs.map(function (x) { return x.id; }), 'order');
+  }
+  function saveSong(song) { store('songs', 'readwrite').put(song); }
+
+  /* ---------- Import ---------- */
+  $('addBtn').onclick = function () { $('file').click(); };
+  $('file').onchange = function () {
+    var files = Array.prototype.slice.call(this.files || []);
+    this.value = '';
+    files.sort(function (a, b) { return a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' }); });
+    var i = 0;
+    (function nextFile() {
+      if (i >= files.length) { status(files.length ? 'Aggiunti ' + files.length + ' testi.' : ''); saveOrder(); render(); return; }
+      var f = files[i++];
+      status('Importo ' + i + ' di ' + files.length + '…');
+      prepare(f, 0, function (blob, thumb) {
+        if (!blob) { nextFile(); return; }
+        var song = { id: Date.now() + '-' + Math.random().toString(36).slice(2, 8),
+          name: f.name.replace(/\.[^.]+$/, '').replace(/[_]+/g, ' '), blob: blob, thumb: thumb };
+        songs.push(song); saveSong(song);
+        nextFile();
+      });
+    })();
+  };
+
+  // Ridimensiona (max 2400px) e ruota, crea miniatura
+  function prepare(file, rotate, cb) {
+    var url = URL.createObjectURL(file);
+    var im = new Image();
+    im.onload = function () {
+      var w = im.naturalWidth, h = im.naturalHeight;
+      var MAX = 2400, sc = Math.min(1, MAX / Math.max(w, h));
+      var tw = Math.round(w * sc), th = Math.round(h * sc);
+      var rot = ((rotate % 360) + 360) % 360, side = rot === 90 || rot === 270;
+      var cv = document.createElement('canvas');
+      cv.width = side ? th : tw; cv.height = side ? tw : th;
+      var cx = cv.getContext('2d');
+      cx.fillStyle = '#fff'; cx.fillRect(0, 0, cv.width, cv.height);
+      cx.translate(cv.width / 2, cv.height / 2);
+      cx.rotate(rot * Math.PI / 180);
+      cx.drawImage(im, -tw / 2, -th / 2, tw, th);
+      var t = document.createElement('canvas'), ts = 128 / Math.max(cv.width, cv.height);
+      t.width = Math.round(cv.width * ts); t.height = Math.round(cv.height * ts);
+      t.getContext('2d').drawImage(cv, 0, 0, t.width, t.height);
+      var thumb = t.toDataURL('image/jpeg', 0.7);
+      URL.revokeObjectURL(url);
+      cv.toBlob(function (b) { cb(b || file, thumb); }, 'image/jpeg', 0.9);
+    };
+    im.onerror = function () { URL.revokeObjectURL(url); status('Impossibile leggere ' + (file.name || 'un file')); cb(null); };
+    im.src = url;
+  }
+
+  /* ---------- List ---------- */
+  function status(t) { $('status').textContent = t || ''; }
+
+  function render() {
+    var ul = $('list');
+    ul.innerHTML = '';
+    $('empty').style.display = songs.length ? 'none' : 'block';
+    songs.forEach(function (s, i) {
+      var li = document.createElement('li');
+      li.setAttribute('data-i', i);
+      li.innerHTML =
+        '<span class="handle">☰</span><span class="num">' + (i + 1) + '</span>' +
+        '<img class="thumb" alt="">' +
+        '<span class="name"></span>' +
+        '<span class="btns"><button data-a="up">▲</button><button data-a="down">▼</button>' +
+        '<button data-a="rot">↻</button><button data-a="del" class="danger">✕</button></span>';
+      li.querySelector('.thumb').src = s.thumb || '';
+      li.querySelector('.name').textContent = s.name;
+      ul.appendChild(li);
+    });
+  }
+
+  $('list').addEventListener('click', function (e) {
+    var li = closest(e.target, 'LI'); if (!li) return;
+    var i = +li.getAttribute('data-i'), s = songs[i];
+    var a = e.target.getAttribute('data-a');
+    if (a === 'up' && i > 0) { move(i, i - 1); }
+    else if (a === 'down' && i < songs.length - 1) { move(i, i + 1); }
+    else if (a === 'del') { if (confirm('Togliere "' + s.name + '" dalla scaletta?')) { store('songs', 'readwrite')['delete'](s.id); songs.splice(i, 1); saveOrder(); render(); } }
+    else if (a === 'rot') {
+      status('Ruoto…');
+      prepare(s.blob, 90, function (b, t) { if (b) { s.blob = b; s.thumb = t; saveSong(s); forget(s.id); } status(''); render(); });
+    }
+    else if (e.target.classList.contains('name')) {
+      var n = prompt('Nome del brano', s.name);
+      if (n && n.trim()) { s.name = n.trim(); saveSong(s); render(); }
+    }
+    else if (e.target.classList.contains('thumb')) { start(i); }
+  });
+
+  function closest(el, tag) { while (el && el.tagName !== tag) el = el.parentNode; return el; }
+  function move(from, to) { var x = songs.splice(from, 1)[0]; songs.splice(to, 0, x); saveOrder(); render(); }
+
+  // Trascinamento con la maniglia (touch + mouse)
+  var drag = null;
+  function dragStart(e) {
+    if (!e.target.classList || !e.target.classList.contains('handle')) return;
+    var li = closest(e.target, 'LI');
+    drag = { li: li, from: +li.getAttribute('data-i') };
+    li.classList.add('dragging');
+    e.preventDefault();
+  }
+  function dragMove(e) {
+    if (!drag) return;
+    var y = e.touches ? e.touches[0].clientY : e.clientY;
+    var items = Array.prototype.slice.call($('list').children);
+    for (var j = 0; j < items.length; j++) {
+      var it = items[j]; if (it === drag.li) continue;
+      var r = it.getBoundingClientRect(), mid = r.top + r.height / 2;
+      var idx = items.indexOf(drag.li);
+      if (j < idx && y < mid) { it.parentNode.insertBefore(drag.li, it); break; }
+      if (j > idx && y > mid) { it.parentNode.insertBefore(drag.li, it.nextSibling); break; }
+    }
+    if (y < 60) window.scrollBy(0, -12);
+    if (y > window.innerHeight - 60) window.scrollBy(0, 12);
+    e.preventDefault();
+  }
+  function dragEnd() {
+    if (!drag) return;
+    var to = Array.prototype.indexOf.call($('list').children, drag.li);
+    var from = drag.from; drag = null;
+    if (to !== from) move(from, to); else render();
+  }
+  var ul = $('list');
+  ul.addEventListener('touchstart', dragStart, { passive: false });
+  document.addEventListener('touchmove', dragMove, { passive: false });
+  document.addEventListener('touchend', dragEnd);
+  ul.addEventListener('mousedown', dragStart);
+  document.addEventListener('mousemove', dragMove);
+  document.addEventListener('mouseup', dragEnd);
+
+  $('clearBtn').onclick = function () {
+    if (!songs.length || !confirm('Svuotare tutta la scaletta? Le foto originali sul tablet restano dove sono.')) return;
+    store('songs', 'readwrite').clear(); songs = []; saveOrder(); render();
+  };
+
+  /* ---------- Stage ---------- */
+  $('startBtn').onclick = function () { start(0); };
+
+  function start(i) {
+    if (!songs.length) { status('Aggiungi prima qualche testo.'); return; }
+    var st = $('stage');
+    st.className = 'on ' + settings.mode + (settings.invert ? ' invert' : '');
+    $('bar').classList.remove('show');
+    var el = document.documentElement;
+    var rf = el.requestFullscreen || el.webkitRequestFullscreen;
+    if (rf) { try { var p = rf.call(el); if (p && p['catch']) p['catch'](function () {}); } catch (e) {} }
+    keepAwake();
+    show(i, false);
+  }
+
+  function stop() {
+    $('stage').className = settings.mode;
+    var ef = document.exitFullscreen || document.webkitExitFullscreen;
+    if ((document.fullscreenElement || document.webkitFullscreenElement) && ef) { try { ef.call(document); } catch (e) {} }
+    if (wakeLock) { try { wakeLock.release(); } catch (e) {} wakeLock = null; }
+    for (var id in urls) URL.revokeObjectURL(urls[id]);
+    urls = {};
+  }
+
+  function onStage() { return $('stage').classList.contains('on'); }
+
+  function urlFor(i) {
+    var s = songs[i]; if (!s) return '';
+    if (!urls[s.id]) urls[s.id] = URL.createObjectURL(s.blob);
+    return urls[s.id];
+  }
+  function forget(id) { if (urls[id]) { URL.revokeObjectURL(urls[id]); delete urls[id]; } }
+
+  function show(i, atBottom) {
+    cur = i;
+    var img = $('img'), sc = $('scroller');
+    img.onload = function () { sc.scrollTop = atBottom ? sc.scrollHeight : 0; };
+    img.src = urlFor(i);
+    sc.scrollTop = 0;
+    // tieni in memoria solo il brano corrente e i vicini
+    var keep = {};
+    [i - 1, i, i + 1].forEach(function (j) { if (songs[j]) keep[songs[j].id] = 1; });
+    for (var id in urls) if (!keep[id]) forget(id);
+    if (songs[i + 1]) { var pre = new Image(); pre.src = urlFor(i + 1); }
+    $('counter').textContent = (i + 1) + ' / ' + songs.length;
+    hud((i + 1) + ' / ' + songs.length + ' · ' + songs[i].name,
+        songs[i + 1] ? 'Dopo: ' + songs[i + 1].name : 'Ultimo brano');
+  }
+
+  var hudTimer = null;
+  function hud(text, sub, force) {
+    if (!settings.hud && !force) return;
+    var h = $('hud');
+    h.textContent = text;
+    if (sub) { var sm = document.createElement('small'); sm.textContent = sub; h.appendChild(sm); }
+    h.classList.add('show');
+    clearTimeout(hudTimer);
+    hudTimer = setTimeout(function () { h.classList.remove('show'); }, 2200);
+  }
+
+  function next() {
+    var sc = $('scroller');
+    if (settings.mode === 'width' && sc.scrollTop + sc.clientHeight < sc.scrollHeight - 4) {
+      sc.scrollTop += Math.round(sc.clientHeight * 0.85); return;
+    }
+    if (cur < songs.length - 1) show(cur + 1, false);
+    else hud('Fine scaletta', '', true);
+  }
+  function prev() {
+    var sc = $('scroller');
+    if (settings.mode === 'width' && sc.scrollTop > 4) {
+      sc.scrollTop -= Math.round(sc.clientHeight * 0.85); return;
+    }
+    if (cur > 0) show(cur - 1, false);
+    else hud('Primo brano', '', true);
+  }
+
+  // Tocchi sullo schermo
+  $('scroller').addEventListener('click', function (e) {
+    var x = e.clientX / window.innerWidth;
+    if (x < 0.3) prev();
+    else if (x > 0.7) next();
+    else $('bar').classList.toggle('show');
+  });
+  $('prevBtn').onclick = prev;
+  $('nextBtn').onclick = next;
+  $('exitBtn').onclick = stop;
+
+  /* ---------- Pedale / tastiera ---------- */
+  var NEXT = { PageDown: 1, ArrowRight: 1, ArrowDown: 1, ' ': 1, Spacebar: 1, Enter: 1, MediaTrackNext: 1, Right: 1, Down: 1 };
+  var PREV = { PageUp: 1, ArrowLeft: 1, ArrowUp: 1, Backspace: 1, MediaTrackPrevious: 1, Left: 1, Up: 1 };
+  var NEXT_CODES = { 34: 1, 39: 1, 40: 1, 32: 1, 13: 1, 176: 1 };
+  var PREV_CODES = { 33: 1, 37: 1, 38: 1, 8: 1, 177: 1 };
+
+  document.addEventListener('keydown', function (e) {
+    var key = e.key || '', code = e.keyCode || 0;
+    var isNext = NEXT[key] || (!key && NEXT_CODES[code]) || (key === 'Unidentified' && NEXT_CODES[code]);
+    var isPrev = PREV[key] || (!key && PREV_CODES[code]) || (key === 'Unidentified' && PREV_CODES[code]);
+
+    if (!onStage()) {
+      var tag = (document.activeElement && document.activeElement.tagName) || '';
+      if (tag === 'INPUT' || tag === 'SELECT') return;
+      var label = key === ' ' ? 'Spazio' : (key || ('codice ' + code));
+      $('keytest').innerHTML = 'Tasto ricevuto: <b></b> ' + (isNext ? '→ avanti ✓' : isPrev ? '→ indietro ✓' : '(non usato)');
+      $('keytest').querySelector('b').textContent = label;
+      if (isNext || isPrev) e.preventDefault();
+      return;
+    }
+    if (key === 'Escape') { stop(); return; }
+    if (!isNext && !isPrev) return;
+    e.preventDefault();
+    if (e.repeat) return;
+    var now = Date.now();
+    if (now - lastKeyTime < 180) return;   // evita doppi colpi del pedale
+    lastKeyTime = now;
+    if (isNext) next(); else prev();
+  });
+
+  /* ---------- Schermo sempre acceso ---------- */
+  function keepAwake() {
+    if (!('wakeLock' in navigator)) return;
+    navigator.wakeLock.request('screen').then(function (w) { wakeLock = w; })['catch'](function () {});
+  }
+  document.addEventListener('visibilitychange', function () {
+    if (document.visibilityState === 'visible' && onStage()) keepAwake();
+  });
+
+  /* ---------- Bluetooth ---------- */
+  var isAndroid = /Android/i.test(navigator.userAgent);
+  function openBtSettings() {
+    if (!isAndroid) return;
+    try { window.location.href = 'intent:#Intent;action=android.settings.BLUETOOTH_SETTINGS;end'; } catch (e) {}
+  }
+  $('btBtn').onclick = function () {
+    $('btMsg').textContent = isAndroid ? 'Se le impostazioni Bluetooth non si sono aperte da sole:' : 'Sul tablet:';
+    $('btHelp').classList.add('show');
+    openBtSettings();
+  };
+  $('btRetry').onclick = openBtSettings;
+  $('btClose').onclick = function () { $('btHelp').classList.remove('show'); };
+
+  /* ---------- Installazione e offline ---------- */
+  var installEvt = null;
+  window.addEventListener('beforeinstallprompt', function (e) {
+    e.preventDefault(); installEvt = e; $('installBtn').style.display = 'inline-block';
+  });
+  $('installBtn').onclick = function () {
+    if (!installEvt) return;
+    installEvt.prompt();
+    installEvt = null; $('installBtn').style.display = 'none';
+  };
+  window.addEventListener('appinstalled', function () { $('installBtn').style.display = 'none'; status('App installata: la trovi tra le icone.'); });
+  if ('serviceWorker' in navigator && location.protocol !== 'file:') {
+    navigator.serviceWorker.register('sw.js')['catch'](function () {});
+  }
+
+  openDB();
+})();
+</script>
+</body>
+</html>

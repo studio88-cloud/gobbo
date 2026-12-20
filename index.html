@@ -260,12 +260,38 @@
   };
 
   // Ridimensiona (max 2400px) e ruota, crea miniatura
+  // Apre la foto usando poca memoria (tablet vecchi): la decodifica già rimpicciolita quando il browser lo permette,
+  // la ridisegna al massimo a 1600 px e libera subito tutto.
+  var MAX_SIDE = 1600;
+  function decode(file, cb) {
+    if (window.createImageBitmap) {
+      var opts = { resizeWidth: MAX_SIDE, resizeQuality: 'medium' };
+      // prima un tentativo leggero per conoscere l'orientamento, poi la decodifica ridotta
+      createImageBitmap(file).then(function (full) {
+        var w = full.width, h = full.height;
+        if (Math.max(w, h) <= MAX_SIDE) { cb(full, w, h); return; }
+        var o = w >= h ? { resizeWidth: MAX_SIDE, resizeQuality: 'medium' } : { resizeHeight: MAX_SIDE, resizeQuality: 'medium' };
+        if (full.close) full.close();
+        createImageBitmap(file, o).then(function (bmp) {
+          if (Math.max(bmp.width, bmp.height) > MAX_SIDE + 2) { cb(bmp, bmp.width, bmp.height); return; } // opzioni ignorate: ridimensiona il canvas
+          cb(bmp, bmp.width, bmp.height);
+        })['catch'](function () { decodeImg(file, cb); });
+      })['catch'](function () { decodeImg(file, cb); });
+      return;
+    }
+    decodeImg(file, cb);
+  }
+  function decodeImg(file, cb) {
+    var url = URL.createObjectURL(file), im = new Image();
+    im.onload = function () { cb(im, im.naturalWidth, im.naturalHeight, function () { URL.revokeObjectURL(url); im.src = ''; }); };
+    im.onerror = function () { URL.revokeObjectURL(url); cb(null); };
+    im.src = url;
+  }
+
   function prepare(file, rotate, cb) {
-    var url = URL.createObjectURL(file);
-    var im = new Image();
-    im.onload = function () {
-      var w = im.naturalWidth, h = im.naturalHeight;
-      var MAX = 2400, sc = Math.min(1, MAX / Math.max(w, h));
+    decode(file, function (src, w, h, release) {
+      if (!src) { status('Impossibile leggere ' + (file.name || 'un file')); cb(null); return; }
+      var sc = Math.min(1, MAX_SIDE / Math.max(w, h));
       var tw = Math.round(w * sc), th = Math.round(h * sc);
       var rot = ((rotate % 360) + 360) % 360, side = rot === 90 || rot === 270;
       var cv = document.createElement('canvas');
@@ -274,13 +300,15 @@
       cx.fillStyle = '#fff'; cx.fillRect(0, 0, cv.width, cv.height);
       cx.translate(cv.width / 2, cv.height / 2);
       cx.rotate(rot * Math.PI / 180);
-      cx.drawImage(im, -tw / 2, -th / 2, tw, th);
+      cx.drawImage(src, -tw / 2, -th / 2, tw, th);
+      if (src.close) src.close();
+      if (release) release();
       var thumb = thumbOf(cv);
-      URL.revokeObjectURL(url);
-      cv.toBlob(function (b) { cb(b || file, thumb); }, 'image/jpeg', 0.9);
-    };
-    im.onerror = function () { URL.revokeObjectURL(url); status('Impossibile leggere ' + (file.name || 'un file')); cb(null); };
-    im.src = url;
+      cv.toBlob(function (b) {
+        cv.width = cv.height = 0;           // libera la memoria del disegno
+        setTimeout(function () { cb(b || file, thumb); }, 60);   // piccola pausa tra una foto e l'altra
+      }, 'image/jpeg', 0.88);
+    });
   }
 
   var THUMB_V = 2;
@@ -289,7 +317,8 @@
     var t = document.createElement('canvas'), ts = Math.min(1, 420 / Math.max(w, h));
     t.width = Math.round(w * ts); t.height = Math.round(h * ts);
     t.getContext('2d').drawImage(src, 0, 0, t.width, t.height);
-    return t.toDataURL('image/jpeg', 0.75);
+    var d = t.toDataURL('image/jpeg', 0.75); t.width = t.height = 0;
+    return d;
   }
   // rigenera le anteprime piccole dei brani importati con la versione precedente
   function upgradeThumbs() {

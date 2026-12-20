@@ -109,6 +109,8 @@
     </label>
     <label><input type="checkbox" id="optInvert"> Inverti colori</label>
     <label><input type="checkbox" id="optHud" checked> Mostra titolo al cambio</label>
+    <label><input type="checkbox" id="optAuto"> Ordina sempre per nome</label>
+    <button id="sortBtn">A→Z Ordina per nome</button>
     <span id="keytest">Premi il pedale per provarlo…</span>
   </div>
 
@@ -124,7 +126,7 @@
     <b>Durante il live</b>: pedale avanti = Pagina giù, Freccia destra/giù, Spazio o Invio. Pedale indietro = Pagina su, Freccia sinistra/su.
     Puoi anche toccare il bordo destro (avanti) o sinistro (indietro) dello schermo. Tocca al centro per uscire.<br>
     Con <i>Adatta larghezza</i> il pedale fa scorrere il testo lungo e, arrivato in fondo, passa al brano dopo.<br>
-    Per riordinare <b>tieni premuta un'anteprima</b> e trascinala dove vuoi. Tocca l'anteprima o ▶ per partire da quel brano, il nome per rinominarlo, ↻ per ruotare la foto.
+    Per riordinare <b>tieni premuta un'anteprima</b> e trascinala dove vuoi, oppure tocca <b>A→Z</b> per ordinare per nome (quello attuale, dopo la rinomina). Tocca l'anteprima o ▶ per partire da quel brano, il nome per rinominarlo, ↻ per ruotare la foto.
   </div>
 </div>
 
@@ -163,7 +165,7 @@
   var songs = [];          // {id, name, blob, thumb}
   var cur = 0;
   var urls = {};           // id -> objectURL (solo vicini)
-  var settings = { mode: 'fit', invert: false, hud: true };
+  var settings = { mode: 'fit', invert: false, hud: true, auto: false };
   var wakeLock = null;
   var lastKeyTime = 0;
 
@@ -179,6 +181,18 @@
   $('optMode').onchange = function () { settings.mode = this.value; saveSettings(); };
   $('optInvert').onchange = function () { settings.invert = this.checked; saveSettings(); };
   $('optHud').onchange = function () { settings.hud = this.checked; saveSettings(); };
+  $('optAuto').checked = settings.auto;
+  $('optAuto').onchange = function () {
+    settings.auto = this.checked; saveSettings();
+    if (settings.auto) { sortByName(); status('Ordine automatico per nome attivo.'); }
+  };
+  $('sortBtn').onclick = function () { sortByName(); status('Scaletta ordinata per nome.'); };
+
+  // ordina per il nome attuale (quello rinominato), con i numeri in ordine naturale: 2 prima di 10
+  function sortByName() {
+    songs.sort(function (a, b) { return a.name.localeCompare(b.name, 'it', { numeric: true, sensitivity: 'base' }); });
+    saveOrder(); render();
+  }
 
   /* ---------- Database ---------- */
   function store(name, mode) { return DB.transaction(name, mode || 'readonly').objectStore(name); }
@@ -227,7 +241,7 @@
     files.sort(function (a, b) { return a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' }); });
     var i = 0;
     (function nextFile() {
-      if (i >= files.length) { status(files.length ? 'Aggiunti ' + files.length + ' testi.' : ''); saveOrder(); render(); return; }
+      if (i >= files.length) { status(files.length ? 'Aggiunti ' + files.length + ' testi.' : ''); if (settings.auto) sortByName(); else { saveOrder(); render(); } return; }
       var f = files[i++];
       status('Importo ' + i + ' di ' + files.length + '…');
       prepare(f, 0, function (blob, thumb) {
@@ -319,7 +333,7 @@
     }
     else if (e.target.classList.contains('name')) {
       var n = prompt('Nome del brano', s.name);
-      if (n && n.trim()) { s.name = n.trim(); saveSong(s); render(); }
+      if (n && n.trim()) { s.name = n.trim(); saveSong(s); if (settings.auto) sortByName(); else render(); }
     }
     else if (closest(e.target, 'DIV') && closest(e.target, 'DIV').className === 'prev') { start(i); }
   });
@@ -365,7 +379,10 @@
     var to = Array.prototype.indexOf.call($('list').children, drag.li), from = drag.from;
     document.body.removeChild(drag.ghost);
     drag = null; dragEndedAt = Date.now();
-    if (to !== from) move(from, to); else render();
+    if (to !== from) {
+      if (settings.auto) { settings.auto = false; $('optAuto').checked = false; saveSettings(); status('Ordine automatico disattivato: ora decidi tu l\'ordine.'); }
+      move(from, to);
+    } else render();
   }
 
   var ul = $('list');

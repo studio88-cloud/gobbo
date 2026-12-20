@@ -66,6 +66,15 @@
   #btHelp h2 { margin: 0 0 10px; font-size: 21px; }
   #btHelp ol { padding-left: 22px; margin: 8px 0 16px; }
 
+  #dlg { position: fixed; top: 0; left: 0; right: 0; bottom: 0; background: rgba(0,0,0,.8); display: none;
+    align-items: flex-start; justify-content: center; z-index: 30; padding: 60px 20px 20px; }
+  #dlg.show { display: flex; }
+  #dlg .box { background: #120c1c; border: 1px solid #33224f; border-radius: 14px; padding: 20px; width: 100%; max-width: 480px; }
+  #dlg h2 { margin: 0 0 12px; font-size: 20px; }
+  #dlg input { width: 100%; font: inherit; font-size: 20px; padding: 12px; border-radius: 10px; border: 1px solid #6a3fc4;
+    background: #000; color: #fff; margin-bottom: 14px; }
+  #dlg .row { display: flex; gap: 10px; justify-content: flex-end; }
+
   /* ---------- Stage ---------- */
   #stage { position: fixed; inset: 0; top: 0; left: 0; right: 0; bottom: 0; background: #000; display: none; z-index: 10; }
   #stage.on { display: block; }
@@ -126,7 +135,7 @@
     <b>Durante il live</b>: pedale avanti = Pagina giù, Freccia destra/giù, Spazio o Invio. Pedale indietro = Pagina su, Freccia sinistra/su.
     Puoi anche toccare il bordo destro (avanti) o sinistro (indietro) dello schermo. Tocca al centro per uscire.<br>
     Con <i>Adatta larghezza</i> il pedale fa scorrere il testo lungo e, arrivato in fondo, passa al brano dopo.<br>
-    Per riordinare <b>tieni premuta un'anteprima</b> e trascinala dove vuoi, oppure tocca <b>A→Z</b> per ordinare per nome (quello attuale, dopo la rinomina). Tocca l'anteprima o ▶ per partire da quel brano, il nome per rinominarlo, ↻ per ruotare la foto.
+    Per riordinare <b>tieni premuta un'anteprima</b> e trascinala dove vuoi, oppure tocca <b>A→Z</b> per ordinare per nome (quello attuale, dopo la rinomina). Tocca l'anteprima o ▶ per partire da quel brano, ✎ (o il nome) per rinominarlo, ↻ per ruotare la foto.
   </div>
 </div>
 
@@ -145,6 +154,12 @@
     <button id="btClose" class="primary">Fatto</button>
   </div>
 </div>
+
+<div id="dlg"><div class="box">
+  <h2 id="dlgTitle"></h2>
+  <input id="dlgInput" type="text" autocomplete="off">
+  <div class="row"><button id="dlgNo">Annulla</button><button id="dlgOk" class="primary">OK</button></div>
+</div></div>
 
 <div id="stage" class="fit">
   <div id="scroller"><img id="img" alt=""></div>
@@ -346,7 +361,7 @@
         '<span class="num">' + (i + 1) + '</span>' +
         '<div class="prev"><img alt=""></div>' +
         '<span class="name"></span>' +
-        '<span class="btns"><button data-a="play">▶</button><button data-a="rot">↻</button>' +
+        '<span class="btns"><button data-a="play">▶</button><button data-a="ren">✎</button><button data-a="rot">↻</button>' +
         '<button data-a="del" class="danger">✕</button></span>';
       li.querySelector('.prev img').src = s.thumb || '';
       li.querySelector('.name').textContent = s.name;
@@ -360,23 +375,47 @@
     var i = +li.getAttribute('data-i'), s = songs[i];
     var a = e.target.getAttribute('data-a');
     if (a === 'play') { start(i); }
-    else if (a === 'del') { if (confirm('Togliere "' + s.name + '" dalla scaletta?')) { store('songs', 'readwrite')['delete'](s.id); songs.splice(i, 1); saveOrder(); render(); } }
+    else if (a === 'del') { ask('Togliere "' + s.name + '" dalla scaletta?', null, function () { store('songs', 'readwrite')['delete'](s.id); songs.splice(i, 1); saveOrder(); render(); }); }
     else if (a === 'rot') {
       status('Ruoto…');
       prepare(s.blob, 90, function (b, t) { if (b) { s.blob = b; s.thumb = t; s.thumbV = THUMB_V; saveSong(s); forget(s.id); } status(''); render(); });
     }
-    else if (e.target.classList.contains('name')) {
-      var n = prompt('Nome del brano', s.name);
-      if (n && n.trim()) { s.name = n.trim(); saveSong(s); if (settings.auto) sortByName(); else render(); }
-    }
+    else if (a === 'ren' || e.target.classList.contains('name')) { rename(s); }
     else if (closest(e.target, 'DIV') && closest(e.target, 'DIV').className === 'prev') { start(i); }
   });
+
+  // Finestra dell'app (al posto di quelle di sistema, che su alcuni tablet non compaiono)
+  var dlgCb = null;
+  function ask(title, value, cb) {
+    $('dlgTitle').textContent = title;
+    var inp = $('dlgInput');
+    inp.style.display = value === null ? 'none' : 'block';
+    inp.value = value === null ? '' : value;
+    dlgCb = cb;
+    $('dlg').classList.add('show');
+    if (value !== null) setTimeout(function () { inp.focus(); try { inp.select(); } catch (e) {} }, 50);
+  }
+  function closeDlg(ok) {
+    var cb = dlgCb, v = $('dlgInput').value;
+    dlgCb = null; $('dlg').classList.remove('show'); $('dlgInput').blur();
+    if (ok && cb) cb(v);
+  }
+  $('dlgOk').onclick = function () { closeDlg(true); };
+  $('dlgNo').onclick = function () { closeDlg(false); };
+  $('dlgInput').addEventListener('keydown', function (e) {
+    if (e.key === 'Enter' || e.keyCode === 13) { e.preventDefault(); closeDlg(true); }
+  });
+  function rename(s) {
+    ask('Nome del brano', s.name, function (n) {
+      if (n && n.trim()) { s.name = n.trim(); saveSong(s); if (settings.auto) sortByName(); else render(); }
+    });
+  }
 
   function closest(el, tag) { while (el && el.tagName !== tag) el = el.parentNode; return el; }
   function move(from, to) { var x = songs.splice(from, 1)[0]; songs.splice(to, 0, x); saveOrder(); render(); }
 
   // Trascinamento libero: tieni premuta un'anteprima e spostala
-  var drag = null, press = null, dragEndedAt = 0;
+  var drag = null, press = null, dragEndedAt = 0, press0 = null;
   function isButton(el) { return el && (el.tagName === 'BUTTON'); }
   function point(e) { var t = e.touches ? e.touches[0] : e; return { x: t.clientX, y: t.clientY }; }
 
@@ -388,10 +427,11 @@
     g.style.left = r.left + 'px'; g.style.top = r.top + 'px';
     document.body.appendChild(g);
     li.classList.add('placeholder');
-    drag = { li: li, from: +li.getAttribute('data-i'), ghost: g, ox: p.x - r.left, oy: p.y - r.top };
+    drag = { li: li, from: +li.getAttribute('data-i'), ghost: g, ox: p.x - r.left, oy: p.y - r.top, sx: p.x, sy: p.y, moved: false };
     if (navigator.vibrate) { try { navigator.vibrate(25); } catch (e) {} }
   }
   function dragTo(p) {
+    if (Math.abs(p.x - drag.sx) > 12 || Math.abs(p.y - drag.sy) > 12) drag.moved = true;
     drag.ghost.style.left = (p.x - drag.ox) + 'px';
     drag.ghost.style.top = (p.y - drag.oy) + 'px';
     var el = document.elementFromPoint(p.x, p.y), over = closest(el, 'LI');
@@ -412,7 +452,10 @@
     if (!drag) return;
     var to = Array.prototype.indexOf.call($('list').children, drag.li), from = drag.from;
     document.body.removeChild(drag.ghost);
-    drag = null; dragEndedAt = Date.now();
+    var moved = drag.moved, target = press0;
+    drag = null;
+    dragEndedAt = Date.now();
+    if (!moved && target && target.classList && target.classList.contains('name')) { render(); rename(songs[from]); return; }
     if (to !== from) {
       if (settings.auto) { settings.auto = false; $('optAuto').checked = false; saveSettings(); status('Ordine automatico disattivato: ora decidi tu l\'ordine.'); }
       move(from, to);
@@ -426,7 +469,7 @@
     var li = closest(e.target, 'LI');
     if (!li || isButton(e.target) || e.touches.length > 1) return;
     var p = point(e);
-    press = { li: li, x: p.x, y: p.y, last: p };
+    press = { li: li, x: p.x, y: p.y, last: p }; press0 = e.target;
     press.timer = setTimeout(function () { if (press) beginDrag(press.li, press.last); }, 300);
   }, { passive: true });
   document.addEventListener('touchmove', function (e) {
@@ -453,8 +496,10 @@
   document.addEventListener('mouseup', finishDrag);
 
   $('clearBtn').onclick = function () {
-    if (!songs.length || !confirm('Svuotare tutta la scaletta? Le foto originali sul tablet restano dove sono.')) return;
-    store('songs', 'readwrite').clear(); songs = []; saveOrder(); render();
+    if (!songs.length) return;
+    ask('Svuotare tutta la scaletta? Le foto originali sul tablet restano dove sono.', null, function () {
+      store('songs', 'readwrite').clear(); songs = []; saveOrder(); render();
+    });
   };
 
   /* ---------- Stage ---------- */
@@ -556,6 +601,7 @@
     var isNext = NEXT[key] || (!key && NEXT_CODES[code]) || (key === 'Unidentified' && NEXT_CODES[code]);
     var isPrev = PREV[key] || (!key && PREV_CODES[code]) || (key === 'Unidentified' && PREV_CODES[code]);
 
+    if ($('dlg').classList.contains('show')) return;
     if (!onStage()) {
       var tag = (document.activeElement && document.activeElement.tagName) || '';
       if (tag === 'INPUT' || tag === 'SELECT') return;

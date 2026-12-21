@@ -84,6 +84,7 @@
   #stage.fit #img { max-width: 100%; max-height: 100%; }
   #stage.width #scroller { overflow-y: auto; -webkit-overflow-scrolling: touch; }
   #stage.width #img { width: 100%; height: auto; }
+  #stage.flip { -webkit-transform: rotate(180deg); transform: rotate(180deg); }
   #stage.invert #img { -webkit-filter: invert(1); filter: invert(1); }
   #hud { position: absolute; left: 50%; top: 14px; transform: translateX(-50%);
     background: rgba(0,0,0,.8); color: #fff; border: 1px solid #444; border-radius: 12px;
@@ -119,6 +120,8 @@
     <label><input type="checkbox" id="optInvert"> Inverti colori</label>
     <label><input type="checkbox" id="optHud" checked> Mostra titolo al cambio</label>
     <label><input type="checkbox" id="optAuto"> Ordina sempre per nome</label>
+    <label><input type="checkbox" id="optSwap"> Inverti pedale (avanti ↔ indietro)</label>
+    <label><input type="checkbox" id="optFlip"> Capovolgi schermo (tablet sottosopra)</label>
     <button id="sortBtn">A→Z Ordina per nome</button>
     <button id="learnBtn">🎛 Imposta pedale</button>
     <span id="keytest">Premi il pedale per provarlo…</span>
@@ -181,7 +184,7 @@
   var songs = [];          // {id, name, blob, thumb}
   var cur = 0;
   var urls = {};           // id -> objectURL (solo vicini)
-  var settings = { mode: 'fit', invert: false, hud: true, auto: false, keyNext: '', keyPrev: '' };
+  var settings = { mode: 'fit', invert: false, hud: true, auto: false, keyNext: '', keyPrev: '', swap: false, flip: false };
   var wakeLock = null;
   var lastKeyTime = 0;
 
@@ -197,6 +200,10 @@
   $('optMode').onchange = function () { settings.mode = this.value; saveSettings(); };
   $('optInvert').onchange = function () { settings.invert = this.checked; saveSettings(); };
   $('optHud').onchange = function () { settings.hud = this.checked; saveSettings(); };
+  $('optSwap').checked = settings.swap;
+  $('optSwap').onchange = function () { settings.swap = this.checked; saveSettings(); };
+  $('optFlip').checked = settings.flip;
+  $('optFlip').onchange = function () { settings.flip = this.checked; saveSettings(); };
   $('optAuto').checked = settings.auto;
   $('optAuto').onchange = function () {
     settings.auto = this.checked; saveSettings();
@@ -510,7 +517,7 @@
     if (!songs.length) { status('Aggiungi prima qualche testo.'); return; }
     if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
     var st = $('stage');
-    st.className = 'on ' + settings.mode + (settings.invert ? ' invert' : '');
+    st.className = 'on ' + settings.mode + (settings.invert ? ' invert' : '') + (settings.flip ? ' flip' : '');
     try { st.focus(); } catch (e) {}
     $('bar').classList.remove('show');
     var el = document.documentElement;
@@ -586,6 +593,7 @@
   $('scroller').addEventListener('click', function (e) {
     if (Date.now() - mouseNavAt < 600) return;   // già gestito come pedale in modalità mouse
     var x = e.clientX / window.innerWidth;
+    if (settings.flip) x = 1 - x;
     if (x < 0.3) prev();
     else if (x > 0.7) next();
     else $('bar').classList.toggle('show');
@@ -662,6 +670,7 @@
     if (!onStage()) {
       var tag = (document.activeElement && document.activeElement.tagName) || '';
       if (tag === 'INPUT' || tag === 'SELECT') return;
+      if (settings.swap) dir = -dir;
       $('keytest').innerHTML = 'Tasto ricevuto: <b></b> ' + (dir > 0 ? '→ avanti ✓' : dir < 0 ? '→ indietro ✓' : '(non assegnato: usa Imposta pedale)');
       $('keytest').querySelector('b').textContent = keyLabel(e);
       if (dir) e.preventDefault();
@@ -674,6 +683,7 @@
     var now = Date.now();
     if (now - lastKeyTime < 180) return;   // evita doppi colpi del pedale
     lastKeyTime = now;
+    if (settings.swap) dir = -dir;
     if (dir > 0) next(); else prev();
   }
   window.addEventListener('keydown', onKey, true);
@@ -693,6 +703,7 @@
     mouseNavAt = Date.now();
     if (learn) { learnInput(id, GLABEL[id]); return; }
     var dir = gestureDir(id);
+    if (settings.swap) dir = -dir;
     if (!onStage()) {
       if (!$('dlg').classList.contains('show')) $('keytest').innerHTML = 'Ricevuto: <b>' + GLABEL[id] + '</b> → ' + (dir > 0 ? 'avanti ✓' : 'indietro ✓');
       return;

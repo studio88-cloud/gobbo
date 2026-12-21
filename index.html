@@ -79,7 +79,7 @@
   #stage { position: fixed; inset: 0; top: 0; left: 0; right: 0; bottom: 0; background: #000; display: none; z-index: 10; }
   #stage.on { display: block; }
   #scroller { position: absolute; top: 0; left: 0; right: 0; bottom: 0; overflow: hidden; }
-  #img { display: block; }
+  #img { display: block; -webkit-user-drag: none; user-select: none; -webkit-user-select: none; }
   #stage.fit #scroller { display: flex; align-items: center; justify-content: center; }
   #stage.fit #img { max-width: 100%; max-height: 100%; }
   #stage.width #scroller { overflow-y: auto; -webkit-overflow-scrolling: touch; }
@@ -133,7 +133,7 @@
   </div>
 
   <div class="help">
-    <b>Pedale</b>: di solito funziona subito. Se no, tocca <b>🎛 Imposta pedale</b> e premi prima il pedale avanti, poi quello indietro: l'app li ricorda.
+    <b>Pedale</b>: di solito funziona subito. Lekato Wireless Turner: metti il selettore sul fianco su <b>iOS</b> (manda le frecce). Se no, tocca <b>🎛 Imposta pedale</b> e premi prima il pedale avanti, poi quello indietro: l'app li ricorda.
     Puoi anche toccare il bordo destro (avanti) o sinistro (indietro) dello schermo. Tocca al centro per uscire.<br>
     Con <i>Adatta larghezza</i> il pedale fa scorrere il testo lungo e, arrivato in fondo, passa al brano dopo.<br>
     Per riordinare <b>tieni premuta un'anteprima</b> e trascinala dove vuoi, oppure tocca <b>A→Z</b> per ordinare per nome (quello attuale, dopo la rinomina). Tocca l'anteprima o ▶ per partire da quel brano, ✎ (o il nome) per rinominarlo, ↻ per ruotare la foto.
@@ -163,7 +163,7 @@
 </div></div>
 
 <div id="stage" class="fit" tabindex="-1" style="outline:none">
-  <div id="scroller"><img id="img" alt=""></div>
+  <div id="scroller"><img id="img" alt="" draggable="false"></div>
   <div id="hud"></div>
   <div id="counter"></div>
   <div id="bar">
@@ -674,34 +674,51 @@
   }
   window.addEventListener('keydown', onKey, true);
 
-  // Pedali in modalità "clic del mouse": pedale sinistro = clic sinistro (indietro), destro = clic destro (avanti)
-  var mouseNavAt = 0;
-  function onMouseBtn(e) {
-    var isMouse = e.pointerType ? e.pointerType === 'mouse' : (e.sourceCapabilities ? !e.sourceCapabilities.firesTouchEvents : false);
-    if (!isMouse || (e.button !== 0 && e.button !== 2)) return;
-    var dir = e.button === 2 ? 1 : -1;
+  // Pedali che simulano il mouse o un trascinamento (Lekato Wireless Turner con selettore su "Android"):
+  // trascinamento verso sinistra = avanti, verso destra = indietro; clic destro = avanti, clic sinistro = indietro.
+  var mouseNavAt = 0, ptr = null;
+  function navFromPointer(dir, how) {
+    mouseNavAt = Date.now();
     if (!onStage()) {
-      if ($('dlg').classList.contains('show') && !learn) return;
-      if (e.button === 2) {
-        $('keytest').innerHTML = 'Ricevuto: <b>clic destro</b> → avanti ✓';
-      }
+      if (!$('dlg').classList.contains('show')) $('keytest').innerHTML = 'Ricevuto: <b>' + how + '</b> → ' + (dir > 0 ? 'avanti ✓' : 'indietro ✓');
       return;
     }
-    e.preventDefault(); e.stopPropagation();
-    mouseNavAt = Date.now();
     var now = Date.now();
     if (now - lastKeyTime < 180) return;
     lastKeyTime = now;
     if (dir > 0) next(); else prev();
   }
-  if (window.PointerEvent) window.addEventListener('pointerdown', onMouseBtn, true);
-  else window.addEventListener('mousedown', onMouseBtn, true);
-  window.addEventListener('contextmenu', function (e) {
-    if (onStage()) { e.preventDefault(); return; }
-    if (!$('dlg').classList.contains('show')) {
-      $('keytest').innerHTML = 'Ricevuto: <b>clic destro</b> → avanti ✓ (pedali in modalità mouse)';
-      e.preventDefault();
+  function isMouse(e) { return e.pointerType ? e.pointerType === 'mouse' : (e.sourceCapabilities ? !e.sourceCapabilities.firesTouchEvents : false); }
+  function pDown(e) {
+    if (isMouse(e) && e.button === 2) { if (onStage()) { e.preventDefault(); } navFromPointer(1, 'clic destro'); return; }
+    ptr = { x: e.clientX, y: e.clientY, mouse: isMouse(e), t: Date.now(), inList: !!closest(e.target, 'LI') || !!closest(e.target, 'BUTTON') };
+  }
+  function pUp(e) {
+    if (!ptr) return;
+    var dx = e.clientX - ptr.x, dy = e.clientY - ptr.y, p0 = ptr; ptr = null;
+    if (Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy) * 1.5) {
+      if (!onStage() && p0.inList) return;            // in home i trascinamenti sulle anteprime servono a riordinare
+      if (onStage()) e.preventDefault();
+      navFromPointer(dx < 0 ? 1 : -1, 'scorrimento ' + (dx < 0 ? '←' : '→'));
+      return;
     }
+    if (p0.mouse && onStage() && Math.abs(dx) < 8 && Math.abs(dy) < 8) navFromPointer(-1, 'clic sinistro');
+  }
+  if (window.PointerEvent) {
+    window.addEventListener('pointerdown', pDown, true);
+    window.addEventListener('pointerup', pUp, true);
+  } else {
+    window.addEventListener('mousedown', function (e) { pDown(e); }, true);
+    window.addEventListener('mouseup', function (e) { pUp(e); }, true);
+    window.addEventListener('touchstart', function (e) { var t = e.touches[0]; pDown({ clientX: t.clientX, clientY: t.clientY, target: e.target, button: 0, pointerType: 'touch' }); }, true);
+    window.addEventListener('touchend', function (e) { var t = e.changedTouches[0]; pUp({ clientX: t.clientX, clientY: t.clientY, preventDefault: function () {} }); }, true);
+  }
+  // in modalità "Adatta larghezza" il testo scorre in verticale: lo scorrimento orizzontale resta per il pedale
+  $('scroller').style.touchAction = 'pan-y';
+  $('stage').addEventListener('dragstart', function (e) { e.preventDefault(); });
+  window.addEventListener('pointercancel', function () { ptr = null; }, true);
+  window.addEventListener('contextmenu', function (e) {
+    if (onStage() || !$('dlg').classList.contains('show')) e.preventDefault();
   }, true);
   // Spazio/Invio non devono "premere" pulsanti rimasti selezionati
   window.addEventListener('keyup', function (e) {

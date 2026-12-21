@@ -1,5 +1,5 @@
 // Gobbo – funziona offline. Cambia VERSION quando aggiorni i file su GitHub.
-var VERSION = 'gobbo-v9';
+var VERSION = 'gobbo-v10';
 var FILES = ['./', './index.html', './manifest.webmanifest', './icon-192.png', './icon-512.png', './icon-maskable.png', './pwa.js'];
 
 self.addEventListener('install', function (e) {

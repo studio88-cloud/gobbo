@@ -584,6 +584,7 @@
 
   // Tocchi sullo schermo
   $('scroller').addEventListener('click', function (e) {
+    if (Date.now() - mouseNavAt < 600) return;   // già gestito come pedale in modalità mouse
     var x = e.clientX / window.innerWidth;
     if (x < 0.3) prev();
     else if (x > 0.7) next();
@@ -672,6 +673,36 @@
     if (dir > 0) next(); else prev();
   }
   window.addEventListener('keydown', onKey, true);
+
+  // Pedali in modalità "clic del mouse": pedale sinistro = clic sinistro (indietro), destro = clic destro (avanti)
+  var mouseNavAt = 0;
+  function onMouseBtn(e) {
+    var isMouse = e.pointerType ? e.pointerType === 'mouse' : (e.sourceCapabilities ? !e.sourceCapabilities.firesTouchEvents : false);
+    if (!isMouse || (e.button !== 0 && e.button !== 2)) return;
+    var dir = e.button === 2 ? 1 : -1;
+    if (!onStage()) {
+      if ($('dlg').classList.contains('show') && !learn) return;
+      if (e.button === 2) {
+        $('keytest').innerHTML = 'Ricevuto: <b>clic destro</b> → avanti ✓';
+      }
+      return;
+    }
+    e.preventDefault(); e.stopPropagation();
+    mouseNavAt = Date.now();
+    var now = Date.now();
+    if (now - lastKeyTime < 180) return;
+    lastKeyTime = now;
+    if (dir > 0) next(); else prev();
+  }
+  if (window.PointerEvent) window.addEventListener('pointerdown', onMouseBtn, true);
+  else window.addEventListener('mousedown', onMouseBtn, true);
+  window.addEventListener('contextmenu', function (e) {
+    if (onStage()) { e.preventDefault(); return; }
+    if (!$('dlg').classList.contains('show')) {
+      $('keytest').innerHTML = 'Ricevuto: <b>clic destro</b> → avanti ✓ (pedali in modalità mouse)';
+      e.preventDefault();
+    }
+  }, true);
   // Spazio/Invio non devono "premere" pulsanti rimasti selezionati
   window.addEventListener('keyup', function (e) {
     if (onStage() || learn) { e.preventDefault(); e.stopPropagation(); }

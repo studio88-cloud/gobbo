@@ -120,6 +120,7 @@
     <label><input type="checkbox" id="optHud" checked> Mostra titolo al cambio</label>
     <label><input type="checkbox" id="optAuto"> Ordina sempre per nome</label>
     <button id="sortBtn">A→Z Ordina per nome</button>
+    <button id="learnBtn">🎛 Imposta pedale</button>
     <span id="keytest">Premi il pedale per provarlo…</span>
   </div>
 
@@ -132,7 +133,7 @@
   </div>
 
   <div class="help">
-    <b>Durante il live</b>: pedale avanti = Pagina giù, Freccia destra/giù, Spazio o Invio. Pedale indietro = Pagina su, Freccia sinistra/su.
+    <b>Pedale</b>: di solito funziona subito. Se no, tocca <b>🎛 Imposta pedale</b> e premi prima il pedale avanti, poi quello indietro: l'app li ricorda.
     Puoi anche toccare il bordo destro (avanti) o sinistro (indietro) dello schermo. Tocca al centro per uscire.<br>
     Con <i>Adatta larghezza</i> il pedale fa scorrere il testo lungo e, arrivato in fondo, passa al brano dopo.<br>
     Per riordinare <b>tieni premuta un'anteprima</b> e trascinala dove vuoi, oppure tocca <b>A→Z</b> per ordinare per nome (quello attuale, dopo la rinomina). Tocca l'anteprima o ▶ per partire da quel brano, ✎ (o il nome) per rinominarlo, ↻ per ruotare la foto.
@@ -161,7 +162,7 @@
   <div class="row"><button id="dlgNo">Annulla</button><button id="dlgOk" class="primary">OK</button></div>
 </div></div>
 
-<div id="stage" class="fit">
+<div id="stage" class="fit" tabindex="-1" style="outline:none">
   <div id="scroller"><img id="img" alt=""></div>
   <div id="hud"></div>
   <div id="counter"></div>
@@ -180,7 +181,7 @@
   var songs = [];          // {id, name, blob, thumb}
   var cur = 0;
   var urls = {};           // id -> objectURL (solo vicini)
-  var settings = { mode: 'fit', invert: false, hud: true, auto: false };
+  var settings = { mode: 'fit', invert: false, hud: true, auto: false, keyNext: '', keyPrev: '' };
   var wakeLock = null;
   var lastKeyTime = 0;
 
@@ -507,8 +508,10 @@
 
   function start(i) {
     if (!songs.length) { status('Aggiungi prima qualche testo.'); return; }
+    if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
     var st = $('stage');
     st.className = 'on ' + settings.mode + (settings.invert ? ' invert' : '');
+    try { st.focus(); } catch (e) {}
     $('bar').classList.remove('show');
     var el = document.documentElement;
     var rf = el.requestFullscreen || el.webkitRequestFullscreen;
@@ -591,35 +594,88 @@
   $('exitBtn').onclick = stop;
 
   /* ---------- Pedale / tastiera ---------- */
-  var NEXT = { PageDown: 1, ArrowRight: 1, ArrowDown: 1, ' ': 1, Spacebar: 1, Enter: 1, MediaTrackNext: 1, Right: 1, Down: 1 };
+  var NEXT = { PageDown: 1, ArrowRight: 1, ArrowDown: 1, ' ': 1, Spacebar: 1, Enter: 1, MediaTrackNext: 1, Right: 1, Down: 1, MediaPlayPause: 1 };
   var PREV = { PageUp: 1, ArrowLeft: 1, ArrowUp: 1, Backspace: 1, MediaTrackPrevious: 1, Left: 1, Up: 1 };
-  var NEXT_CODES = { 34: 1, 39: 1, 40: 1, 32: 1, 13: 1, 176: 1 };
+  var NEXT_CODES = { 34: 1, 39: 1, 40: 1, 32: 1, 13: 1, 176: 1, 179: 1 };
   var PREV_CODES = { 33: 1, 37: 1, 38: 1, 8: 1, 177: 1 };
+  var learn = 0; // 0 = no, 1 = aspetto AVANTI, 2 = aspetto INDIETRO
 
-  document.addEventListener('keydown', function (e) {
-    var key = e.key || '', code = e.keyCode || 0;
-    var isNext = NEXT[key] || (!key && NEXT_CODES[code]) || (key === 'Unidentified' && NEXT_CODES[code]);
-    var isPrev = PREV[key] || (!key && PREV_CODES[code]) || (key === 'Unidentified' && PREV_CODES[code]);
+  // identità di un tasto: il nome se c'è, altrimenti il codice
+  function keyId(e) {
+    var k = e.key || '';
+    if (k && k !== 'Unidentified') return 'k:' + k;
+    return 'c:' + (e.keyCode || e.which || 0);
+  }
+  function keyLabel(e) {
+    var k = e.key || '';
+    if (k === ' ') return 'Spazio';
+    if (k && k !== 'Unidentified') return k;
+    return 'codice ' + (e.keyCode || e.which || 0);
+  }
+  function classify(e) {
+    var id = keyId(e);
+    if (settings.keyNext && id === settings.keyNext) return 1;
+    if (settings.keyPrev && id === settings.keyPrev) return -1;
+    var key = e.key || '', code = e.keyCode || e.which || 0;
+    var plain = !key || key === 'Unidentified';
+    if (NEXT[key] || (plain && NEXT_CODES[code])) return 1;
+    if (PREV[key] || (plain && PREV_CODES[code])) return -1;
+    return 0;
+  }
 
+  $('learnBtn').onclick = function () {
+    if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
+    learn = 1;
+    ask('Premi il pedale AVANTI…', null, function () {});
+    $('dlgOk').style.display = 'none';
+    $('dlgNo').textContent = 'Annulla';
+  };
+  function endLearn(msg) {
+    learn = 0;
+    $('dlgOk').style.display = '';
+    closeDlg(false);
+    if (msg) status(msg);
+  }
+  $('dlgNo').addEventListener('click', function () { if (learn) { learn = 0; $('dlgOk').style.display = ''; } });
+
+  function onKey(e) {
+    if (learn) {
+      e.preventDefault(); e.stopPropagation();
+      if (e.repeat) return;
+      if (learn === 1) {
+        settings.keyNext = keyId(e); learn = 2;
+        $('dlgTitle').textContent = 'Avanti = ' + keyLabel(e) + ' ✓  Ora premi il pedale INDIETRO…';
+      } else if (keyId(e) !== settings.keyNext) {
+        settings.keyPrev = keyId(e); saveSettings();
+        endLearn('Pedale impostato: avanti e indietro salvati.');
+      }
+      return;
+    }
     if ($('dlg').classList.contains('show')) return;
+    var dir = classify(e);
+
     if (!onStage()) {
       var tag = (document.activeElement && document.activeElement.tagName) || '';
       if (tag === 'INPUT' || tag === 'SELECT') return;
-      var label = key === ' ' ? 'Spazio' : (key || ('codice ' + code));
-      $('keytest').innerHTML = 'Tasto ricevuto: <b></b> ' + (isNext ? '→ avanti ✓' : isPrev ? '→ indietro ✓' : '(non usato)');
-      $('keytest').querySelector('b').textContent = label;
-      if (isNext || isPrev) e.preventDefault();
+      $('keytest').innerHTML = 'Tasto ricevuto: <b></b> ' + (dir > 0 ? '→ avanti ✓' : dir < 0 ? '→ indietro ✓' : '(non assegnato: usa Imposta pedale)');
+      $('keytest').querySelector('b').textContent = keyLabel(e);
+      if (dir) e.preventDefault();
       return;
     }
-    if (key === 'Escape') { stop(); return; }
-    if (!isNext && !isPrev) return;
-    e.preventDefault();
+    if (e.key === 'Escape') { stop(); return; }
+    if (!dir) { hud('Tasto non assegnato: ' + keyLabel(e), 'Esci e usa “Imposta pedale”', true); return; }
+    e.preventDefault(); e.stopPropagation();
     if (e.repeat) return;
     var now = Date.now();
     if (now - lastKeyTime < 180) return;   // evita doppi colpi del pedale
     lastKeyTime = now;
-    if (isNext) next(); else prev();
-  });
+    if (dir > 0) next(); else prev();
+  }
+  window.addEventListener('keydown', onKey, true);
+  // Spazio/Invio non devono "premere" pulsanti rimasti selezionati
+  window.addEventListener('keyup', function (e) {
+    if (onStage() || learn) { e.preventDefault(); e.stopPropagation(); }
+  }, true);
 
   /* ---------- Schermo sempre acceso ---------- */
   function keepAwake() {

@@ -639,17 +639,21 @@
   }
   $('dlgNo').addEventListener('click', function () { if (learn) { learn = 0; $('dlgOk').style.display = ''; } });
 
+  function learnInput(id, label) {
+    if (learn === 1) {
+      settings.keyNext = id; learn = 2;
+      $('dlgTitle').textContent = 'Avanti = ' + label + ' ✓  Ora premi il pedale INDIETRO…';
+    } else if (learn === 2 && id !== settings.keyNext) {
+      settings.keyPrev = id; saveSettings();
+      endLearn('Pedale impostato: avanti e indietro salvati.');
+    }
+  }
+
   function onKey(e) {
     if (learn) {
       e.preventDefault(); e.stopPropagation();
       if (e.repeat) return;
-      if (learn === 1) {
-        settings.keyNext = keyId(e); learn = 2;
-        $('dlgTitle').textContent = 'Avanti = ' + keyLabel(e) + ' ✓  Ora premi il pedale INDIETRO…';
-      } else if (keyId(e) !== settings.keyNext) {
-        settings.keyPrev = keyId(e); saveSettings();
-        endLearn('Pedale impostato: avanti e indietro salvati.');
-      }
+      learnInput(keyId(e), keyLabel(e));
       return;
     }
     if ($('dlg').classList.contains('show')) return;
@@ -674,51 +678,90 @@
   }
   window.addEventListener('keydown', onKey, true);
 
-  // Pedali che simulano il mouse o un trascinamento (Lekato Wireless Turner con selettore su "Android"):
-  // trascinamento verso sinistra = avanti, verso destra = indietro; clic destro = avanti, clic sinistro = indietro.
+  // Pedali che "toccano" o "trascinano" lo schermo (Lekato Wireless Turner con selettore su Android).
+  // Riconosce trascinamenti in tutte le direzioni, anche verticali (tablet in orizzontale), e i clic del mouse.
+  // Predefinito: verso sinistra o verso l'alto = avanti; verso destra o verso il basso = indietro.
   var mouseNavAt = 0, ptr = null;
-  function navFromPointer(dir, how) {
+  var GLABEL = { 'g:left': 'scorrimento ←', 'g:right': 'scorrimento →', 'g:up': 'scorrimento ↑', 'g:down': 'scorrimento ↓',
+                 'm:right': 'clic destro', 'm:left': 'clic sinistro' };
+  function gestureDir(id) {
+    if (settings.keyNext === id) return 1;
+    if (settings.keyPrev === id) return -1;
+    return (id === 'g:left' || id === 'g:up' || id === 'm:right') ? 1 : -1;
+  }
+  function gesture(id) {
     mouseNavAt = Date.now();
+    if (learn) { learnInput(id, GLABEL[id]); return; }
+    var dir = gestureDir(id);
     if (!onStage()) {
-      if (!$('dlg').classList.contains('show')) $('keytest').innerHTML = 'Ricevuto: <b>' + how + '</b> → ' + (dir > 0 ? 'avanti ✓' : 'indietro ✓');
+      if (!$('dlg').classList.contains('show')) $('keytest').innerHTML = 'Ricevuto: <b>' + GLABEL[id] + '</b> → ' + (dir > 0 ? 'avanti ✓' : 'indietro ✓');
       return;
     }
     var now = Date.now();
-    if (now - lastKeyTime < 180) return;
+    if (now - lastKeyTime < 250) return;
     lastKeyTime = now;
     if (dir > 0) next(); else prev();
   }
-  function isMouse(e) { return e.pointerType ? e.pointerType === 'mouse' : (e.sourceCapabilities ? !e.sourceCapabilities.firesTouchEvents : false); }
-  function pDown(e) {
-    if (isMouse(e) && e.button === 2) { if (onStage()) { e.preventDefault(); } navFromPointer(1, 'clic destro'); return; }
-    ptr = { x: e.clientX, y: e.clientY, mouse: isMouse(e), t: Date.now(), inList: !!closest(e.target, 'LI') || !!closest(e.target, 'BUTTON') };
+  function swipeId(dx, dy, min) {
+    var ax = Math.abs(dx), ay = Math.abs(dy);
+    if (Math.max(ax, ay) < min) return '';
+    if (ax > ay) return dx < 0 ? 'g:left' : 'g:right';
+    return dy < 0 ? 'g:up' : 'g:down';
   }
-  function pUp(e) {
-    if (!ptr) return;
-    var dx = e.clientX - ptr.x, dy = e.clientY - ptr.y, p0 = ptr; ptr = null;
-    if (Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy) * 1.5) {
-      if (!onStage() && p0.inList) return;            // in home i trascinamenti sulle anteprime servono a riordinare
-      if (onStage()) e.preventDefault();
-      navFromPointer(dx < 0 ? 1 : -1, 'scorrimento ' + (dx < 0 ? '←' : '→'));
+
+  // --- tocchi (gli eventi touch arrivano fino in fondo anche se Chrome fa scorrere la pagina)
+  var tch = null;
+  window.addEventListener('touchstart', function (e) {
+    if (e.touches.length !== 1) { tch = null; return; }
+    var t = e.touches[0];
+    tch = { x: t.clientX, y: t.clientY, t: Date.now(), inList: !!closest(e.target, 'LI'), lx: t.clientX, ly: t.clientY };
+  }, { capture: true, passive: true });
+  window.addEventListener('touchmove', function (e) {
+    if (!tch || !e.touches[0]) return;
+    tch.lx = e.touches[0].clientX; tch.ly = e.touches[0].clientY;
+    if (onStage() && !$('bar').classList.contains('show')) e.preventDefault();   // sul palco niente scorrimenti di Chrome
+  }, { capture: true, passive: false });
+  window.addEventListener('touchend', function (e) {
+    if (!tch) return;
+    var c = e.changedTouches && e.changedTouches[0];
+    var x = c ? c.clientX : tch.lx, y = c ? c.clientY : tch.ly, t0 = tch; tch = null;
+    if (drag) return;                                    // stava riordinando le anteprime
+    var dur = Date.now() - t0.t;
+    if (onStage() || learn) {
+      var id = swipeId(x - t0.x, y - t0.y, 50);
+      if (id) { e.preventDefault(); gesture(id); }
       return;
     }
-    if (p0.mouse && onStage() && Math.abs(dx) < 8 && Math.abs(dy) < 8) navFromPointer(-1, 'clic sinistro');
+    // in home: solo per la zona di prova, e solo per gesti rapidi e lunghi (come quelli del pedale)
+    if (!t0.inList && dur < 600) { var id2 = swipeId(x - t0.x, y - t0.y, 120); if (id2) gesture(id2); }
+  }, { capture: true, passive: false });
+
+  // --- mouse (pedale in modalità clic/trascinamento del mouse)
+  function isMouse(e) { return e.pointerType ? e.pointerType === 'mouse' : (e.sourceCapabilities ? !e.sourceCapabilities.firesTouchEvents : false); }
+  function pDown(e) {
+    if (!isMouse(e)) return;
+    if (e.button === 2) { if (onStage() || learn) e.preventDefault(); gesture('m:right'); return; }
+    ptr = { x: e.clientX, y: e.clientY, inList: !!closest(e.target, 'LI') || !!closest(e.target, 'BUTTON') };
+  }
+  function pUp(e) {
+    if (!ptr || !isMouse(e)) return;
+    var dx = e.clientX - ptr.x, dy = e.clientY - ptr.y, p0 = ptr; ptr = null;
+    var id = swipeId(dx, dy, 50);
+    if (id) { if (!onStage() && !learn && p0.inList) return; if (onStage()) e.preventDefault(); gesture(id); return; }
+    if ((onStage() || learn) && !p0.inList && Math.abs(dx) < 8 && Math.abs(dy) < 8) gesture('m:left');
   }
   if (window.PointerEvent) {
     window.addEventListener('pointerdown', pDown, true);
     window.addEventListener('pointerup', pUp, true);
   } else {
-    window.addEventListener('mousedown', function (e) { pDown(e); }, true);
-    window.addEventListener('mouseup', function (e) { pUp(e); }, true);
-    window.addEventListener('touchstart', function (e) { var t = e.touches[0]; pDown({ clientX: t.clientX, clientY: t.clientY, target: e.target, button: 0, pointerType: 'touch' }); }, true);
-    window.addEventListener('touchend', function (e) { var t = e.changedTouches[0]; pUp({ clientX: t.clientX, clientY: t.clientY, preventDefault: function () {} }); }, true);
+    window.addEventListener('mousedown', pDown, true);
+    window.addEventListener('mouseup', pUp, true);
   }
-  // in modalità "Adatta larghezza" il testo scorre in verticale: lo scorrimento orizzontale resta per il pedale
-  $('scroller').style.touchAction = 'pan-y';
+  $('scroller').style.touchAction = 'none';
   $('stage').addEventListener('dragstart', function (e) { e.preventDefault(); });
   window.addEventListener('pointercancel', function () { ptr = null; }, true);
   window.addEventListener('contextmenu', function (e) {
-    if (onStage() || !$('dlg').classList.contains('show')) e.preventDefault();
+    if (onStage() || learn || !$('dlg').classList.contains('show')) e.preventDefault();
   }, true);
   // Spazio/Invio non devono "premere" pulsanti rimasti selezionati
   window.addEventListener('keyup', function (e) {
